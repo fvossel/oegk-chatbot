@@ -41,6 +41,8 @@ def test_one_chat_model_serves_every_task():
     cfg = AppConfig()
     assert cfg.sparql_model == cfg.summary_model == "Qwen/Qwen3.8-27B-FP8"
     assert cfg.no_think_enabled is True
+    # Qwen3.8 reasons at "xhigh" unless told otherwise and then hits the timeout.
+    assert cfg.llm_reasoning_effort == "medium"
     # A reasoning pass over the large SPARQL prompt can take minutes, so a short
     # timeout would turn slow answers into failures.
     assert cfg.llm_timeout >= 300

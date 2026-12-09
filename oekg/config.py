@@ -49,6 +49,10 @@ class AppConfig:
     # explanation, ambiguity check); SPARQL generation always keeps it. This is
     # what lets one model serve both. See oekg/llm.py.
     no_think_enabled: bool = _env("OEKG_LLM_NO_THINK", "1") not in ("0", "false", "False")
+    # How deeply SPARQL generation reasons. Unasked, Qwen3.8 reasons at "xhigh":
+    # about ten times the tokens of "medium" for the same queries, which at its
+    # ~30 tokens/s runs into the timeout. Empty sends none (endpoint default).
+    llm_reasoning_effort: str = _env("OEKG_LLM_REASONING_EFFORT", "medium")
     # Per-attempt timeout. A reasoning pass over the large SPARQL prompt can take
     # minutes, so this is deliberately generous: a timeout near the real runtime
     # turns slow answers into failed ones.

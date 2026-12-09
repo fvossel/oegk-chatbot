@@ -149,13 +149,13 @@ def test_summarise_returns_empty_string_on_failure():
 def test_prompt_cache_key_passed_via_extra_body():
     client, llm = _llm(prompt_cache_key="oekg-v1")
     llm.generate_sparql("x", [])
-    assert _calls(client)[0]["extra_body"] == {"prompt_cache_key": "oekg-v1"}
+    assert _calls(client)[0]["extra_body"]["prompt_cache_key"] == "oekg-v1"
 
 
-def test_no_extra_body_when_cache_key_unset():
+def test_no_cache_key_sent_when_unset():
     client, llm = _llm()
     llm.generate_sparql("x", [])
-    assert _calls(client)[0]["extra_body"] is None
+    assert "prompt_cache_key" not in (_calls(client)[0]["extra_body"] or {})
 
 
 def test_cached_tokens_reads_usage():
@@ -297,4 +297,22 @@ def test_cache_key_and_think_switch_travel_together():
         "prompt_cache_key": "oekg-v1",
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    assert _calls(client)[1]["extra_body"] == {"prompt_cache_key": "oekg-v1"}
+    assert _calls(client)[1]["extra_body"] == {
+        "prompt_cache_key": "oekg-v1",
+        "reasoning_effort": get_config().llm_reasoning_effort,
+    }
+
+
+def test_only_sparql_generation_sends_the_reasoning_effort():
+    client, llm = _llm()
+    llm.generate_sparql("find x", [])
+    llm.summarise("rows", "q")
+    assert _calls(client)[0]["extra_body"] == {"reasoning_effort": get_config().llm_reasoning_effort}
+    assert "reasoning_effort" not in (_calls(client)[1]["extra_body"] or {})
+
+
+def test_empty_reasoning_effort_leaves_the_endpoint_default():
+    cfg = replace(get_config(), llm_reasoning_effort="")
+    client = _FakeClient()
+    LLMClient(client, _FakeResources(), cfg).generate_sparql("x", [])
+    assert _calls(client)[0]["extra_body"] is None

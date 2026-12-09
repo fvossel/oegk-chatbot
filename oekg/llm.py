@@ -124,7 +124,7 @@ _NO_THINK_BODY: dict[str, Any] = {"chat_template_kwargs": {"enable_thinking": Fa
 
 
 def request_body(config: AppConfig, *, thinking: bool) -> dict[str, Any] | None:
-    """The non-standard request body: cache routing and the reasoning switch.
+    """The request body beyond model and messages: cache routing, reasoning switch and depth.
 
     Shared with the health check so its probe asks for exactly what a short task
     asks for. A probe that left the model thinking would spend its whole token
@@ -133,7 +133,10 @@ def request_body(config: AppConfig, *, thinking: bool) -> dict[str, Any] | None:
     body: dict[str, Any] = {}
     if config.prompt_cache_key:
         body["prompt_cache_key"] = config.prompt_cache_key
-    if not thinking and config.no_think_enabled:
+    if thinking:
+        if config.llm_reasoning_effort:
+            body["reasoning_effort"] = config.llm_reasoning_effort
+    elif config.no_think_enabled:
         body.update(_NO_THINK_BODY)
     return body or None
 

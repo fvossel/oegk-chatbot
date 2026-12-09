@@ -95,7 +95,9 @@ the result, and is pure latency for summaries, explanations and the ambiguity
 check (about 0.3 s without it, tens of seconds with it). It is a per-request
 switch, `OEKG_LLM_NO_THINK=1` (the default), which the gateway's Qwen honours, so
 one model serves every task. A SPARQL generation can reason for minutes, which is
-why `OEKG_LLM_TIMEOUT` defaults to 300 s. Set `OEKG_LLM_NO_THINK=0` for an
+why `OEKG_LLM_TIMEOUT` defaults to 300 s. How deeply it reasons is
+`OEKG_LLM_REASONING_EFFORT` (default `medium`): Qwen3.8's own default, `xhigh`,
+spends about ten times the tokens on the same queries. Set `OEKG_LLM_NO_THINK=0` for an
 endpoint that rejects unknown parameters, and then point `OEKG_SUMMARY_MODEL` at a
 model that does not reason. An endpoint that ties reasoning to the model id (a
 LibreChat agents API does) needs that split anyway: one model for
@@ -146,6 +148,7 @@ All variables are optional except the three credentials. Defaults are shown.
 | `OEKG_SPARQL_MODEL` | `Qwen/Qwen3.8-27B-FP8` | Model for SPARQL generation (reasons). |
 | `OEKG_SUMMARY_MODEL` | `Qwen/Qwen3.8-27B-FP8` | Model for summaries, explanations and the ambiguity check (reasoning off). |
 | `OEKG_LLM_NO_THINK` | `1` | Request no reasoning for the short tasks. Set `0` if the endpoint rejects unknown parameters. |
+| `OEKG_LLM_REASONING_EFFORT` | `medium` | Reasoning depth for SPARQL generation (Qwen3.8: `low`, `medium`, `xhigh`). Empty sends none. |
 | `OEKG_LLM_TIMEOUT` | `300` | Per-attempt timeout for the chat endpoint (seconds). |
 | `OEKG_LLM_MAX_RETRIES` | `1` | Retries after a timeout or 429/5xx from the chat endpoint. |
 | `OEKG_EMBEDDING_BASE_URL` | `https://litellm.uni-osnabrueck.de/v1` | OpenAI-compatible embeddings endpoint. |
