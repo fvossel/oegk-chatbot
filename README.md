@@ -79,7 +79,7 @@ Everything runs on **Osnabrück University** infrastructure, on its LiteLLM gate
 
 | | Model |
 | --- | --- |
-| Chat | `Qwen/Qwen3.5-122B-A10B-FP8` |
+| Chat | `Qwen/Qwen3.8-27B-FP8` |
 | Embeddings | `bge-m3` |
 
 No question text reaches a commercial model provider. Chat and embeddings are
@@ -143,8 +143,8 @@ All variables are optional except the three credentials. Defaults are shown.
 | `EMBEDDING_API_KEY` | — | **Required.** API key of the embeddings endpoint (the gateway; same key). |
 | `OEP_TOKEN` | — | **Required.** OEP API token. |
 | `OEKG_LLM_BASE_URL` | `https://litellm.uni-osnabrueck.de/v1` | OpenAI-compatible Chat Completions endpoint. |
-| `OEKG_SPARQL_MODEL` | `Qwen/Qwen3.5-122B-A10B-FP8` | Model for SPARQL generation (reasons). |
-| `OEKG_SUMMARY_MODEL` | `Qwen/Qwen3.5-122B-A10B-FP8` | Model for summaries, explanations and the ambiguity check (reasoning off). |
+| `OEKG_SPARQL_MODEL` | `Qwen/Qwen3.8-27B-FP8` | Model for SPARQL generation (reasons). |
+| `OEKG_SUMMARY_MODEL` | `Qwen/Qwen3.8-27B-FP8` | Model for summaries, explanations and the ambiguity check (reasoning off). |
 | `OEKG_LLM_NO_THINK` | `1` | Request no reasoning for the short tasks. Set `0` if the endpoint rejects unknown parameters. |
 | `OEKG_LLM_TIMEOUT` | `300` | Per-attempt timeout for the chat endpoint (seconds). |
 | `OEKG_LLM_MAX_RETRIES` | `1` | Retries after a timeout or 429/5xx from the chat endpoint. |

@@ -22,7 +22,7 @@ _GATEWAY_URL = "https://litellm.uni-osnabrueck.de/v1"
 
 # One chat model for every task. Whether it reasons is a per-request switch
 # (see oekg/llm.py), so SPARQL generation can think while summaries do not.
-_CHAT_MODEL = "Qwen/Qwen3.5-122B-A10B-FP8"
+_CHAT_MODEL = "Qwen/Qwen3.8-27B-FP8"
 
 # bge-m3 returns unit-norm 1024-d vectors, so the FAISS L2 index ranks exactly
 # as cosine similarity would.

@@ -126,7 +126,7 @@ the **AI gateway** (`litellm.uni-osnabrueck.de`). It serves two models:
   against the shared question cache (section 2.2). Only the text of your
   current question is sent for this.
 
-Both models (Qwen3.5 with 122B parameters for the chat, BGE-M3 for the
+Both models (Qwen3.8 with 27B parameters for the chat, BGE-M3 for the
 embeddings — openly available models) run on Osnabrück University's own
 infrastructure. Your input is therefore processed **within Germany**, is not
 passed on to any commercial model provider, and is **not stored** by the service

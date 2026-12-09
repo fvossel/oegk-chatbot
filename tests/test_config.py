@@ -39,7 +39,7 @@ def test_one_chat_model_serves_every_task():
     # Reasoning is a per-request switch on the gateway, so "think only for SPARQL
     # generation" needs no second model -- but it does need the switch on.
     cfg = AppConfig()
-    assert cfg.sparql_model == cfg.summary_model == "Qwen/Qwen3.5-122B-A10B-FP8"
+    assert cfg.sparql_model == cfg.summary_model == "Qwen/Qwen3.8-27B-FP8"
     assert cfg.no_think_enabled is True
     # A reasoning pass over the large SPARQL prompt can take minutes, so a short
     # timeout would turn slow answers into failures.
