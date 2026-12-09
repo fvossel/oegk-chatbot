@@ -172,6 +172,7 @@ All variables are optional except the three credentials. Defaults are shown.
 | `OEKG_NEAR_MISS` | `1` | Enrich empty-result retries with real near-miss labels. |
 | `OEKG_NEAR_MISS_LIMIT` | `8` | Max near-miss labels fetched. |
 | `OEKG_NEAR_MISS_MIN_TOKEN` | `4` | Min mention-token length for near-miss search. |
+| `OEKG_EXISTING_VALUES_LIMIT` | `300` | On empty results, list up to this many values the query finds without its string constraints, so the model can map abbreviations, translations and spellings onto them. `0` turns it off. |
 | `OEKG_SPARQL_ENDPOINT` | OEP OEKG SPARQL URL | SPARQL endpoint. |
 | `OEKG_SPARQL_RETRIES` | `3` | Network retries per query. |
 | `OEKG_SPARQL_RETRY_DELAY` | `2` | Seconds between retries. |

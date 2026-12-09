@@ -40,6 +40,7 @@ from oekg.ontology import term_links
 from oekg.resources import Resources
 from oekg.retrieval import Retriever
 from oekg.validation import (
+    PROBE_VARIABLE,
     build_known_vocabulary,
     build_label_index,
     build_relation_schema,
@@ -52,6 +53,30 @@ from oekg.validation import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Caps for listing graph values in an empty-result retry: long values (abstracts,
+# descriptions) are cut, and the whole list stays at a few thousand tokens.
+_VALUE_CHARS = 100
+_VALUES_PROMPT_CHARS = 8000
+
+
+def _render_values(values: dict[str, tuple[list[str], list[str]]]) -> str:
+    """One line per probed variable: the strings it had to match, then real values."""
+    lines = []
+    budget = _VALUES_PROMPT_CHARS
+    for var, (strings, found) in values.items():
+        shown = []
+        for value in found:
+            text = value if len(value) <= _VALUE_CHARS else value[: _VALUE_CHARS - 1] + "…"
+            budget -= len(text) + 4
+            if budget < 0:
+                break
+            shown.append(f'"{text}"')
+        name = "the value" if var.startswith(PROBE_VARIABLE) else f"?{var}"
+        required = ", ".join(f'"{s}"' for s in strings)
+        more = ", …" if len(shown) < len(found) else ""
+        lines.append(f"- {name} (required {required}): " + ", ".join(shown) + more)
+    return "\n".join(lines)
 
 # A status reporter yields a context manager for a step label (e.g. a spinner).
 StatusReporter = Callable[[str], ContextManager]
@@ -165,20 +190,37 @@ class RagPipeline:
             "maybe use some fancy tricks."
         )
 
-    def _near_miss_retry_prompt(
-        self, dialogue: str, previous_sparql: str, mentions: list[str], labels: list[str]
+    def _empty_retry_prompt(
+        self,
+        dialogue: str,
+        previous_sparql: str,
+        mentions: list[str],
+        labels: list[str],
+        values: dict[str, tuple[list[str], list[str]]],
     ) -> str:
-        return (
+        prompt = (
             dialogue
             + "\nThe previous SPARQL query returned no results:\n"
             + previous_sparql
             + "\nNo exact match was found for: "
             + ", ".join(f'"{m}"' for m in mentions)
-            + ".\nLabels that DO exist in the graph and are similar: "
-            + ", ".join(f'"{label}"' for label in labels)
-            + ".\nRewrite the query to match one of these existing labels (an exact "
-            "rdfs:label or a CONTAINS filter on a shared token), or relax the constraint. "
-            "Return ONLY the corrected query."
+            + "."
+        )
+        if labels:
+            prompt += "\nLabels that DO exist in the graph and are similar: " + ", ".join(
+                f'"{label}"' for label in labels
+            ) + "."
+        if values:
+            prompt += (
+                "\nWithout those strings, the same query finds these values in the graph:\n"
+                + _render_values(values)
+                + "\nThe user may mean one of them by another name, an abbreviation, "
+                "a translation or a different spelling."
+            )
+        return prompt + (
+            "\nRewrite the query to match the existing value the user means (an exact "
+            "rdfs:label or a CONTAINS filter on a distinctive part of it), or relax the "
+            "constraint. Return ONLY the corrected query."
         )
 
     def _repair_prompt(self, dialogue: str, previous_sparql: str, error: str) -> str:
@@ -319,27 +361,34 @@ class RagPipeline:
             return self._llm.find_ambiguity(dialogue, candidates)
 
     def _on_empty(self, dialogue: str, top_k: list, grounding: str) -> Callable[[str], str]:
-        """Build the empty-result retry callback, enriched with near-miss labels."""
+        """Build the empty-result retry callback, enriched with what the graph holds.
+
+        Two lookups feed it: labels spelled like the query's strings (near-miss),
+        and the values the query finds without its string constraints, which
+        covers abbreviations and translations that share no spelling.
+        """
 
         def callback(previous_sparql: str) -> str:
-            if self._config.near_miss_enabled:
+            mentions = extract_literal_mentions(previous_sparql)
+            labels: list[str] = []
+            values: dict[str, tuple[list[str], list[str]]] = {}
+            if mentions and self._config.near_miss_enabled:
                 try:
-                    mentions = extract_literal_mentions(previous_sparql)
-                    if mentions:
-                        labels = self._oep.find_near_miss_labels(
-                            mentions, self._config.near_miss_limit
-                        )
-                        if labels:
-                            return self._gen(
-                                self._near_miss_retry_prompt(
-                                    dialogue, previous_sparql, mentions, labels
-                                ),
-                                top_k,
-                                grounding,
-                            )
+                    labels = self._oep.find_near_miss_labels(mentions, self._config.near_miss_limit)
                 except Exception:  # noqa: BLE001 - degrade to the plain retry
                     logger.exception("near-miss label fetch failed")
-            return self._gen(self._retry_prompt(dialogue, previous_sparql), top_k, grounding)
+            if mentions:
+                try:
+                    values = self._oep.find_existing_values(
+                        previous_sparql, self._config.existing_values_limit
+                    )
+                except Exception:  # noqa: BLE001 - degrade to the plain retry
+                    logger.exception("existing-value fetch failed")
+            if labels or values:
+                prompt = self._empty_retry_prompt(dialogue, previous_sparql, mentions, labels, values)
+            else:
+                prompt = self._retry_prompt(dialogue, previous_sparql)
+            return self._gen(prompt, top_k, grounding)
 
         return callback
 

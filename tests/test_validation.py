@@ -2,6 +2,7 @@ from oekg.oep import OEPClient
 from oekg.validation import (
     build_known_vocabulary,
     build_relation_schema,
+    existing_values_probe,
     extract_literal_mentions,
     find_range_violations,
     find_unknown_uris,
@@ -185,3 +186,59 @@ def test_query_term_labels_keeps_only_used_labelled_terms_in_order():
     labels = {"oeo:A": "a", "oeo:B": "b", "oeo:UNUSED": "u"}
     query = "SELECT ?s { ?s oeo:B ?o . ?o a oeo:A . ?s oeo:B ?x . ?s obo:UNKNOWN ?y }"
     assert query_term_labels(query, labels) == {"oeo:B": "b", "oeo:A": "a"}
+
+
+# -- what an empty query's string constraints could have matched ------------
+
+_BMWK = """SELECT DISTINCT ?s ?label WHERE {
+  ?s oeo:OEO_00000509 ?funder.
+  ?funder rdfs:label ?funderLabel.
+  FILTER(CONTAINS(LCASE(STR(?funderLabel)), "bmwk")).
+  ?s rdfs:label ?label.
+}"""
+
+
+def _parses(query):
+    return validate_syntax(OEPClient("t", None).build_full_query(query)) is None
+
+
+def test_probe_lists_the_values_a_string_filter_was_on():
+    probe, constrained = existing_values_probe(_BMWK, 50)
+    assert constrained == {"funderLabel": ["bmwk"]}
+    assert probe.startswith("SELECT DISTINCT ?funderLabel WHERE {")
+    assert "FILTER(true)" in probe and "bmwk" not in probe
+    assert "?s oeo:OEO_00000509 ?funder." in probe and probe.endswith("} LIMIT 50")
+    assert _parses(probe)
+
+
+def test_probe_covers_every_branch_and_drops_the_old_solution_modifiers():
+    query = """SELECT ?s (COUNT(?f) AS ?n) WHERE {
+      { ?f rdfs:label ?a . FILTER(REGEX(?a, "uba", "i")) }
+      UNION
+      { ?f a ?c . ?c rdfs:label ?b . FILTER(CONTAINS(?b, "a) {b")) }
+      ?s oeo:OEO_00000509 ?f .
+    } GROUP BY ?s ORDER BY DESC(?n) LIMIT 5"""
+    probe, constrained = existing_values_probe(query, 10)
+    assert constrained == {"a": ["uba", "i"], "b": ["a) {b"]}
+    assert probe.startswith("SELECT DISTINCT ?a ?b WHERE {") and probe.endswith("} LIMIT 10")
+    assert "GROUP BY" not in probe and "COUNT" not in probe and probe.count("FILTER(true)") == 2
+    assert _parses(probe)
+
+
+def test_probe_turns_a_literal_object_into_a_variable():
+    query = 'SELECT ?s WHERE { ?s a oeo:OEO_00020227 ; rdfs:label "Deutschlnd"@de . }'
+    probe, constrained = existing_values_probe(query, 20)
+    assert constrained == {"oekgValue1": ["Deutschlnd"]}
+    assert "rdfs:label ?oekgValue1 ." in probe and "Deutschlnd" not in probe
+    assert _parses(probe)
+
+
+def test_probe_leaves_inline_data_and_expressions_alone():
+    query = 'SELECT ?s WHERE { VALUES ?l { "a" "b" } ?s rdfs:label ?l . BIND("x" AS ?y) FILTER(?n > 3) }'
+    assert existing_values_probe(query, 10) is None
+
+
+def test_probe_needs_a_select_with_a_string_constraint():
+    assert existing_values_probe("SELECT ?s WHERE { ?s a oeo:OEO_00020227 . }", 10) is None
+    assert existing_values_probe('ASK { ?s rdfs:label "x" }', 10) is None
+    assert existing_values_probe("<bot-information>Hello", 10) is None

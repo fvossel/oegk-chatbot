@@ -80,12 +80,13 @@ class FakeLLM:
 
 
 class FakeOEP:
-    def __init__(self, df, repaired=False, near_miss=None, grounding_bindings=None):
+    def __init__(self, df, repaired=False, near_miss=None, grounding_bindings=None, existing=None):
         self.df = df
         self.received = None
         self.repaired = repaired
         self.near_miss = [] if near_miss is None else list(near_miss)
         self.near_miss_calls = 0
+        self.existing = existing or {}
         self.grounding_bindings = grounding_bindings or dict(_EMPTY_RESULT)
         self.grounding_called = False
 
@@ -108,6 +109,9 @@ class FakeOEP:
     def find_near_miss_labels(self, mentions, limit):
         self.near_miss_calls += 1
         return list(self.near_miss)
+
+    def find_existing_values(self, query, limit):
+        return dict(self.existing)
 
 
 def _build(cache, llm, oep, config=None, resources=None, retriever=None):
@@ -285,6 +289,20 @@ def test_on_empty_falls_back_without_labels():
     pipeline = _build(FakeCache(), llm, oep)
     pipeline._on_empty("DIALOGUE\n", [], "")('SELECT ?s WHERE { ?s rdfs:label "X" }')
     assert "returned no results" in llm.last_prompt
+
+
+def test_on_empty_lists_the_values_the_query_finds_without_its_strings():
+    # An abbreviation shares no spelling with the label it stands for, so only the
+    # real values let the model map "bmwk" onto the ministry's name.
+    llm = FakeLLM()
+    funders = (["bmwk"], ["Umweltbundesamt", "Bundesministerium für Wirtschaft und Klimaschutz"])
+    oep = FakeOEP(pd.DataFrame(), near_miss=[], existing={"funderLabel": funders})
+    pipeline = _build(FakeCache(), llm, oep)
+    query = 'SELECT ?s WHERE { ?s oeo:OEO_00000509 ?f . ?f rdfs:label ?fl . FILTER(CONTAINS(?fl, "bmwk")) }'
+    pipeline._on_empty("DIALOGUE\n", [], "")(query)
+    assert '?funderLabel (required "bmwk"):' in llm.last_prompt
+    assert '"Bundesministerium für Wirtschaft und Klimaschutz"' in llm.last_prompt
+    assert "abbreviation" in llm.last_prompt
 
 
 def test_on_empty_respects_disabled_flag():

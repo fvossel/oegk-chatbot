@@ -133,6 +133,10 @@ class AppConfig:
     near_miss_enabled: bool = _env("OEKG_NEAR_MISS", "1") not in ("0", "false", "False")
     near_miss_limit: int = int(_env("OEKG_NEAR_MISS_LIMIT", "8"))
     near_miss_min_token_len: int = int(_env("OEKG_NEAR_MISS_MIN_TOKEN", "4"))
+    # On empty results, also run the query without its string constraints and
+    # list what it finds (up to this many rows), so the model can map an
+    # abbreviation, translation or spelling onto values that exist. 0 = off.
+    existing_values_limit: int = int(_env("OEKG_EXISTING_VALUES_LIMIT", "300"))
 
     # --- Disambiguation ---------------------------------------------------
     # When a question could mean several ontology terms, ask which one (shown

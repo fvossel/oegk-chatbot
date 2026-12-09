@@ -176,3 +176,36 @@ def test_execute_syntax_repaired_query_runs_even_with_zero_rounds(monkeypatch):
     assert result.repaired is True
     assert result.sparql_used == "GOOD QUERY"
     assert not result.results_df.empty  # the repaired query was actually executed
+
+
+def test_find_existing_values_runs_the_query_without_its_strings(monkeypatch):
+    client = OEPClient("token", get_config())
+    captured = {}
+
+    def fake(query, strict=False):
+        captured["q"] = query
+        values = ["Umweltbundesamt", "Bundesministerium für Wirtschaft und Klimaschutz", "Umweltbundesamt"]
+        return {
+            "head": {"vars": ["funderLabel"]},
+            "results": {"bindings": [{"funderLabel": {"value": v}} for v in values]},
+        }
+
+    monkeypatch.setattr(client, "run_sparql", fake)
+    query = (
+        'SELECT ?s WHERE { ?s oeo:OEO_00000509 ?f . ?f rdfs:label ?funderLabel . '
+        'FILTER(CONTAINS(?funderLabel, "BMWK")) }'
+    )
+    found = client.find_existing_values(query, 300)
+    assert found == {
+        "funderLabel": (["BMWK"], ["Umweltbundesamt", "Bundesministerium für Wirtschaft und Klimaschutz"])
+    }
+    assert "FILTER(true)" in captured["q"] and "LIMIT 300" in captured["q"]
+
+
+def test_find_existing_values_queries_nothing_without_a_string_or_a_limit(monkeypatch):
+    client = OEPClient("token", get_config())
+    calls = []
+    monkeypatch.setattr(client, "run_sparql", lambda query, strict=False: calls.append(query))
+    assert client.find_existing_values("SELECT ?s WHERE { ?s a oeo:X . }", 300) == {}
+    assert client.find_existing_values('SELECT ?s WHERE { ?s rdfs:label "x" . }', 0) == {}
+    assert calls == []

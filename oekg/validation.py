@@ -10,6 +10,8 @@ All helpers here are pure and network-free:
   :func:`summarise_predicate_schema` add schema (domain/range) awareness.
 - :func:`extract_literal_mentions` pulls the string literals a query filters on
   (used to fetch real near-miss labels on empty results).
+- :func:`existing_values_probe` turns a query that found nothing into one that
+  lists the values its string constraints could have matched.
 
 ``oekg:`` is intentionally never validated as vocabulary: that prefix namespaces
 concrete instance identifiers (scenario/bundle UUIDs), not closed terms.
@@ -273,3 +275,149 @@ def extract_literal_mentions(query: str) -> list[str]:
         seen.add(inner)
         mentions.append(inner)
     return mentions
+
+
+# ---------------------------------------------------------------------------
+# What an empty query's string constraints could have matched
+# ---------------------------------------------------------------------------
+
+# Fresh variables that stand in for string literals in a triple's object position.
+PROBE_VARIABLE = "oekgValue"
+_SELECT_RE = re.compile(r"\bSELECT\b", re.IGNORECASE)
+_FILTER_OPEN_RE = re.compile(r"\bFILTER\s*\(", re.IGNORECASE)
+_VARIABLE_RE = re.compile(r"[?$](\w+)")
+# A string literal (group 1) with its optional language tag or datatype.
+_LITERAL_TERM_RE = re.compile(
+    r"(\"[^\"]*\"|'[^']*')(?:@[A-Za-z][A-Za-z0-9-]*|\^\^(?:<[^>]*>|[A-Za-z][\w-]*:[\w-]*))?"
+)
+# What may follow an object: the end of a triple or group, or a keyword.
+_AFTER_OBJECT_RE = re.compile(r"\s*(?:[.;,}]|[A-Za-z])")
+_VALUES_BLOCK_RE = re.compile(r"\bVALUES\s+(?:[?$]\w+|\([^)]*\))\s*\{[^}]*\}", re.IGNORECASE)
+
+
+def _past_string(text: str, i: int) -> int:
+    """Index just past the string literal whose opening quote is ``text[i]``."""
+    end = text.find(text[i], i + 1)
+    return len(text) if end == -1 else end + 1
+
+
+def _find_outside_strings(text: str, chars: str, start: int) -> int | None:
+    """Index of the first of ``chars`` at or after ``start`` outside string literals."""
+    i = start
+    while i < len(text):
+        if text[i] in "\"'":
+            i = _past_string(text, i)
+        elif text[i] in chars:
+            return i
+        else:
+            i += 1
+    return None
+
+
+def _closing_bracket(text: str, start: int) -> int | None:
+    """Index of the bracket that closes the ``(`` or ``{`` at ``start``."""
+    opening = text[start]
+    closing = ")" if opening == "(" else "}"
+    depth = 0
+    pos: int | None = start
+    while pos is not None:
+        if text[pos] == opening:
+            depth += 1
+        else:
+            depth -= 1
+            if depth == 0:
+                return pos
+        pos = _find_outside_strings(text, opening + closing, pos + 1)
+    return None
+
+
+def _paren_depth(text: str, end: int) -> int:
+    """How many ``(`` are open just before ``end`` (string literals skipped)."""
+    depth = 0
+    pos = _find_outside_strings(text, "()", 0)
+    while pos is not None and pos < end:
+        depth += 1 if text[pos] == "(" else -1
+        pos = _find_outside_strings(text, "()", pos + 1)
+    return depth
+
+
+def _neutralise_string_filters(body: str) -> tuple[str, dict[str, list[str]]]:
+    """Replace every FILTER that tests a string literal by ``FILTER(true)``.
+
+    Returns the new text and, per variable those filters tested, the strings it
+    was tested against.
+    """
+    constrained: dict[str, list[str]] = {}
+    parts: list[str] = []
+    pos = 0
+    for match in _FILTER_OPEN_RE.finditer(body):
+        if match.start() < pos:
+            continue  # nested in a filter already replaced
+        close = _closing_bracket(body, match.end() - 1)
+        if close is None:
+            break
+        clause = body[match.start() : close + 1]
+        strings = extract_literal_mentions(clause)
+        if not strings:
+            continue
+        for var in dict.fromkeys(_VARIABLE_RE.findall(_STRING_RE.sub('""', clause))):
+            known = constrained.setdefault(var, [])
+            known.extend(s for s in strings if s not in known)
+        parts += [body[pos : match.start()], "FILTER(true)"]
+        pos = close + 1
+    parts.append(body[pos:])
+    return "".join(parts), constrained
+
+
+def _variabilise_object_literals(body: str, constrained: dict[str, list[str]]) -> str:
+    """Replace every string literal in a triple's object position by a fresh variable."""
+    inline_data = [m.span() for m in _VALUES_BLOCK_RE.finditer(body)]
+    parts: list[str] = []
+    pos = 0
+    fresh = 0
+    for match in _LITERAL_TERM_RE.finditer(body):
+        start, end = match.span()
+        if (
+            any(a <= start < b for a, b in inline_data)
+            or _paren_depth(body, start) != 0
+            or not _AFTER_OBJECT_RE.match(body, end)
+        ):
+            continue
+        fresh += 1
+        var = f"{PROBE_VARIABLE}{fresh}"
+        constrained[var] = [match.group(1)[1:-1].strip()]
+        parts += [body[pos:start], f"?{var}"]
+        pos = end
+    parts.append(body[pos:])
+    return "".join(parts)
+
+
+def existing_values_probe(query: str, limit: int) -> tuple[str, dict[str, list[str]]] | None:
+    """Turn a query that found nothing into one that lists what it could have found.
+
+    The names a user writes (an abbreviation, a translation, another spelling)
+    often differ from the labels in the graph, so a query that matches the
+    user's wording finds nothing. The probe keeps the query's graph pattern but
+    drops its string constraints: each FILTER that tests a string literal
+    becomes ``FILTER(true)``, each string literal in a triple's object position
+    a fresh variable. It selects the distinct values of the variables those
+    constraints were on, which lets the model map the wording onto real values.
+
+    Returns the probe and, per probed variable, the strings that constrained it;
+    ``None`` when the query is no ``SELECT ... { }`` or constrains no string.
+    """
+    select = _SELECT_RE.search(query)
+    if select is None:
+        return None
+    open_brace = _find_outside_strings(query, "{", select.end())
+    close_brace = None if open_brace is None else _closing_bracket(query, open_brace)
+    if open_brace is None or close_brace is None:
+        return None
+    body, constrained = _neutralise_string_filters(query[open_brace : close_brace + 1])
+    body = _variabilise_object_literals(body, constrained)
+    if not constrained:
+        return None
+    projection = " ".join(f"?{var}" for var in constrained)
+    # GROUP BY, ORDER BY and LIMIT belonged to the old projection and go with it.
+    probe = f"{query[: select.start()]}SELECT DISTINCT {projection} WHERE {body} LIMIT {int(limit)}"
+    return probe, constrained

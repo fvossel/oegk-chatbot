@@ -18,7 +18,7 @@ from pandas import DataFrame
 
 from oekg.config import AppConfig, get_config
 from oekg.transforms import convert_to_df, get_scenarios
-from oekg.validation import validate_syntax
+from oekg.validation import existing_values_probe, validate_syntax
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +155,28 @@ class OEPClient:
             return []
         labels = [v for v in df["label"].tolist() if isinstance(v, str) and v.strip()]
         return list(dict.fromkeys(labels))
+
+    def find_existing_values(self, query: str, limit: int) -> dict[str, tuple[list[str], list[str]]]:
+        """What the string-constrained variables of an empty query take in the graph.
+
+        Runs :func:`~oekg.validation.existing_values_probe`: the same query
+        without its string constraints, at most ``limit`` rows. Per variable,
+        the strings it was constrained by and the distinct values found; ``{}``
+        when the query constrains no string or the probe finds nothing.
+        """
+        probe = existing_values_probe(query, limit) if limit > 0 else None
+        if probe is None:
+            return {}
+        text, constrained = probe
+        df = convert_to_df(self.run_sparql(self.build_full_query(text)))
+        found: dict[str, tuple[list[str], list[str]]] = {}
+        for var, strings in constrained.items():
+            if var not in df.columns:
+                continue
+            values = [v for v in df[var].tolist() if isinstance(v, str) and v.strip()]
+            if values:
+                found[var] = (strings, list(dict.fromkeys(values)))
+        return found
 
     # -- URI resolution ---------------------------------------------------
     def resolve_uri(self, uri: str) -> str:
